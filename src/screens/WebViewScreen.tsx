@@ -7,6 +7,7 @@ import {
   Dimensions,
   Linking,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -40,6 +41,7 @@ const WebViewScreen: React.FC<WebViewScreenProps> = ({ navigation, route }) => {
   const { connectionHost, currentShowPorts } = state;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [iosContentCrashed, setIosContentCrashed] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(initialFullscreen);
   const [currentOrientation, setCurrentOrientation] = useState<ScreenOrientation.Orientation>(ScreenOrientation.Orientation.PORTRAIT_UP);
   const isTV = getDeviceType().isTV;
@@ -127,6 +129,17 @@ const WebViewScreen: React.FC<WebViewScreenProps> = ({ navigation, route }) => {
   const handleLoad = () => {
     setLoading(false);
     setError(null);
+    setIosContentCrashed(false);
+  };
+
+  // iOS only: called when WKWebView's content process is terminated due to memory pressure.
+  // Reload the WebView automatically to recover from the crash.
+  const handleContentProcessDidTerminate = () => {
+    setIosContentCrashed(true);
+    setLoading(true);
+    if (webViewRef.current) {
+      webViewRef.current.reload();
+    }
   };
 
   const handleRotateScreen = async () => {
@@ -507,7 +520,7 @@ const WebViewScreen: React.FC<WebViewScreenProps> = ({ navigation, route }) => {
         {loading && (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={FreeShowTheme.colors.secondary} />
-            <Text style={styles.loadingText}>Loading {title}...</Text>
+            <Text style={styles.loadingText}>{iosContentCrashed ? 'Recovering...' : `Loading ${title}...`}</Text>
           </View>
         )}
 
@@ -524,7 +537,15 @@ const WebViewScreen: React.FC<WebViewScreenProps> = ({ navigation, route }) => {
           mediaPlaybackRequiresUserAction={false}
           mixedContentMode="compatibility"
           allowsFullscreenVideo={true}
+          cacheEnabled={true}
           key={url} // Force re-render when URL changes
+          // iOS-specific performance optimizations to reduce memory pressure and DOM overhead
+          {...(Platform.OS === 'ios' ? {
+            dataDetectorTypes: ['none'],
+            allowsLinkPreview: false,
+            decelerationRate: 'normal',
+            onContentProcessDidTerminate: handleContentProcessDidTerminate,
+          } : {})}
         />
         </>
         )}
